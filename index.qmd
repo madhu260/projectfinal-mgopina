@@ -1,0 +1,235 @@
+---
+title: "Final Project - Predicting Superstore Profit"
+author: "Madhu Gopinath"
+date: today
+format: html
+execute:
+  warning: false
+  message: false
+---
+
+## Introduction
+
+**Goal:** predict the **profit** of an order line from information that is known when the order is placed. Typically superstores are mainly concerned with optimizing profit based on other metrics.
+
+Done using `tidymodels` framework.
+
+
+1. split the data into a training set (70%) and a test set (30%),
+2. tune a **regression tree** and a **random forest** with 5-fold cross-validation on the training set,
+3. fit the best model from each family to the whole training set and compare them on the test set, and
+4. pick an overall winner and refit it to the entire data set. This final model is the one used in the API.
+
+__Predictors Chosen:__
+
+`profit`,`sales`, `quantity`, `discount`, `category`, `sub-category`, `segment`, `region`, `ship-mode`
+
+
+```{r}
+#| label: packages
+library(readxl)
+library(tidyverse)
+library(tidymodels)
+library(janitor)
+library(rpart.plot)
+tidymodels_prefer()
+```
+
+## Data And Pre-Processing
+
+```{r}
+superstore <- read_excel("data/us_superstore.xls") |>
+  clean_names() |>
+  mutate(
+    row_id = as.integer(row_id),
+    profit = as.double(profit),
+    sales = as.double(sales),
+    quantity = as.integer(quantity),
+    discount = as.double(discount),
+    category = factor(category),
+    sub_category = factor(sub_category),
+    ship_mode = factor(ship_mode),
+    segment = factor(segment),
+    region = factor(region)
+    ) |>
+  select(row_id, profit, sales, quantity, discount, category, sub_category, ship_mode, segment, region) |>
+  mutate(across(c(category, segment, region), as.factor))
+
+glimpse(superstore)
+```
+
+Check for missingness and distribution:
+
+```{r}
+# NAs per column
+superstore |>
+  summarize(across(everything(), ~ sum(is.na(.x))))
+
+#numeric summaries
+superstore |>
+  summarize(across(c(profit, sales, quantity, discount),
+                   list(min = min, mean = mean, max = max),
+                   .names = "{.col}_{.fn}")) |>
+  pivot_longer(everything(), names_to = c("variable", "stat"),
+               names_sep = "_", values_to = "value") |>
+  pivot_wider(names_from = stat, values_from = value)
+```
+
+## Training/Test Split
+
+```{r}
+set.seed(123)
+
+store_split <- initial_split(superstore, prop = 0.7)
+store_train <- training(store_split)
+store_test  <- testing(store_split)
+
+c(train = nrow(store_train), test = nrow(store_test))
+```
+
+Five-fold cross-validation (CV) folds created from just the **training** set. The test set is left untouched until the final comparison.
+
+```{r}
+store_cv_folds <- vfold_cv(store_train, v = 5)
+```
+
+## Metric
+
+Because profit is numeric, this is a regression problem. I use **root mean squared error (RMSE)** to choose tuning parameters and to compare models:
+
+$$
+\text{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^n (y_i - \hat{y}_i)^2}
+$$
+
+Why RMSE?
+
+- It is on the **same units as the response** (dollars of profit), so it is easy to interpret as a typical size of a prediction error.
+- It **penalizes large errors more heavily** than small ones. For a business, badly mispredicting a very large loss or a very large gain is costlier than being off by a few dollars on many small orders, so this is a desirable property.
+- It is the standard default for regression.
+
+```{r}
+reg_metrics <- metric_set(rmse)
+```
+
+## Recipe
+
+Both model families use the same recipe: profit as a function of the six predictors, with the categorical predictors converted to dummy variables. Tree-based models don't need centering/scaling, and they don't need interaction terms because the tree structure itself captures interactions.
+
+```{r}
+#| label: recipe
+ss_rec <- recipe(profit ~ sales + quantity + discount +
+                   category + segment + region,
+                 data = ss_train) |>
+  step_dummy(all_nominal_predictors())
+
+ss_rec
+```
+
+## Regression Tree
+
+### What is a regression tree?
+
+A **regression tree** is a flexible, non-linear model that predicts a numeric response by repeatedly splitting the predictor space into regions. Unlike multiple linear regression, which fits one global plane, a tree makes a separate prediction in each region, and neighboring regions can have very different predictions.
+
+How the tree is built:
+
+1. **Recursive binary splitting.** 
+2. **Repeat.** 
+3. **Prediction.** 
+4. **Pruning / tuning.** 
+
+**Strengths:** easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and non-linear effects, and has built-in variable selection. **Weaknesses:** a single tree has high variance (small changes in the data can change the tree a lot), the greedy search isn't guaranteed to find the best tree, and the size must be tuned.
+
+### Tuning the tree
+
+I tune `tree_depth` and `cost_complexity`, using my own grid: 10 values of `cost_complexity` and 5 values of `tree_depth`, for 50 combinations, each evaluated with 5-fold CV.
+
+```{r}
+#| label: tree-spec
+tree_mod <- decision_tree(tree_depth = tune(),
+                          cost_complexity = tune(),
+                          min_n = 20) |>
+  set_engine("rpart") |>
+  set_mode("regression")
+
+tree_wkf <- workflow() |>
+  add_recipe(ss_rec) |>
+  add_model(tree_mod)
+
+tree_grid <- grid_regular(cost_complexity(range = c(-6, -1)),
+                          tree_depth(range = c(2, 12)),
+                          levels = c(10, 5))
+tree_grid
+```
+
+```{r}
+#| label: tree-tune
+tree_fits <- tree_wkf |>
+  tune_grid(resamples = ss_CV_folds,
+            grid = tree_grid,
+            metrics = reg_metrics)
+```
+
+The CV results, sorted by RMSE:
+
+```{r}
+#| label: tree-metrics
+tree_fits |>
+  collect_metrics() |>
+  filter(.metric == "rmse") |>
+  arrange(mean) |>
+  head(10)
+```
+
+```{r}
+#| label: tree-plot
+tree_fits |>
+  collect_metrics() |>
+  mutate(tree_depth = factor(tree_depth)) |>
+  ggplot(aes(cost_complexity, mean, color = tree_depth)) +
+  geom_line(linewidth = 1, alpha = 0.6) +
+  geom_point(size = 2) +
+  facet_wrap(~ .metric, scales = "free", nrow = 2) +
+  scale_x_log10(labels = scales::label_number()) +
+  scale_color_viridis_d(option = "plasma", begin = .9, end = 0) +
+  labs(title = "5-fold CV performance of the regression tree",
+       x = "Cost-complexity (log scale)", y = "CV mean", color = "Tree depth")
+```
+
+The best combination of tuning parameters (smallest CV RMSE) is:
+
+```{r}
+#| label: tree-best
+tree_best_params <- select_best(tree_fits, metric = "rmse")
+tree_best_params
+```
+
+The workflow is finalized with these values and fit to the **entire training set**. `last_fit()` also evaluates the fit on the test set.
+
+```{r}
+#| label: tree-final
+tree_final_wkf <- tree_wkf |>
+  finalize_workflow(tree_best_params)
+
+tree_final_fit <- tree_final_wkf |>
+  last_fit(ss_split, metrics = reg_metrics)
+
+tree_final_fit |> collect_metrics()
+```
+
+The final tree can be plotted to see which variables drive the predictions:
+
+```{r}
+#| label: tree-diagram
+#| fig-height: 7
+tree_final_fit |>
+  extract_workflow() |>
+  extract_fit_engine() |>
+  rpart.plot(roundint = FALSE)
+```
+
+## Random Forest
+
+## Final Model Selection
+
+### Fit the winner to the entire data set
