@@ -12,7 +12,7 @@ execute:
 
 **Goal:** predict the **profit** of an order line from information that is known when the order is placed. Typically superstores are mainly concerned with optimizing profit based on other metrics.
 
-Done using `tidymodels` framework.
+Models are built using `tidymodels` framework.
 
 
 1. split the data into a training set (70%) and a test set (30%),
@@ -22,7 +22,7 @@ Done using `tidymodels` framework.
 
 __Predictors Chosen:__
 
-`profit`,`sales`, `quantity`, `discount`, `category`, `sub-category`, `segment`, `region`, `ship-mode`
+`sales`, `quantity`, `discount`, `category`, `sub-category`, `segment`, `region`, `ship-mode`
 
 
 ```{r}
@@ -52,8 +52,7 @@ superstore <- read_excel("data/us_superstore.xls") |>
     segment = factor(segment),
     region = factor(region)
     ) |>
-  select(row_id, profit, sales, quantity, discount, category, sub_category, ship_mode, segment, region) |>
-  mutate(across(c(category, segment, region), as.factor))
+  select(row_id, profit, sales, quantity, discount, category, sub_category, ship_mode, segment, region)
 
 glimpse(superstore)
 ```
@@ -107,45 +106,44 @@ Why RMSE?
 - It **penalizes large errors more heavily** than small ones. For a business, badly mispredicting a very large loss or a very large gain is costlier than being off by a few dollars on many small orders, so this is a desirable property.
 - It is the standard default for regression.
 
+But RMSE can be swayed by extreme orders, and profit has heavy tails. So I think its helpful to also report $R^2$ just for context, but RMSE is the metric used for model selection select (smaller = better).
+
 ```{r}
-reg_metrics <- metric_set(rmse)
+reg_metrics <- metric_set(rmse, rsq)
 ```
 
 ## Recipe
 
-Both model families use the same recipe: profit as a function of the six predictors, with the categorical predictors converted to dummy variables. Tree-based models don't need centering/scaling, and they don't need interaction terms because the tree structure itself captures interactions.
+Both model families use the same recipe: profit as a function of the 8 predictors, with the categorical predictors converted to dummy variables. Tree-based models don't need centering/scaling, and they don't need interaction terms because the tree structure itself captures interactions.
 
 ```{r}
-#| label: recipe
-ss_rec <- recipe(profit ~ sales + quantity + discount +
-                   category + segment + region,
-                 data = ss_train) |>
+store_rec <- recipe(profit ~ sales + quantity + discount + category + sub_category + ship_mode + segment + region,
+                 data = store_train) |>
   step_dummy(all_nominal_predictors())
 
-ss_rec
+store_rec
 ```
 
 ## Regression Tree
 
-### What is a regression tree?
+A regression tree predicts a numeric response by recursively splitting the predictor space into regions. It uses a greedy algorithm, choosing the split that minimizes SSE at each step without considering future splits. Each observation is assigned the mean response of its terminal node as its prediction.
 
-A **regression tree** is a flexible, non-linear model that predicts a numeric response by repeatedly splitting the predictor space into regions. Unlike multiple linear regression, which fits one global plane, a tree makes a separate prediction in each region, and neighboring regions can have very different predictions.
+Regression trees are easy to interpret and automatically capture nonlinear relationships and interactions. However, a single tree has high variance and can easily overfit, so tuning parameters are used to control its complexity.
 
-How the tree is built:
+To prevent overfitting, the size of the tree is controlled through tuning parameters, selected by cross-validation:
+    - `tree_depth`: the maximum number of levels of splits,
+    - `cost_complexity`: a penalty on the number of terminal nodes. Larger values prune the tree back more aggressively,
+    - `min_n`: the minimum number of observations a node needs before it can be split (fixed here at 20).
 
-1. **Recursive binary splitting.** 
-2. **Repeat.** 
-3. **Prediction.** 
-4. **Pruning / tuning.** 
+**Strengths:** easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and non-linear effects, and has built-in variable selection. 
 
-**Strengths:** easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and non-linear effects, and has built-in variable selection. **Weaknesses:** a single tree has high variance (small changes in the data can change the tree a lot), the greedy search isn't guaranteed to find the best tree, and the size must be tuned.
+**Weaknesses:** a basic single tree has high variance (small changes in the data can change the tree a lot), the greedy search isn't guaranteed to find the best tree, and the size must be tuned.
 
 ### Tuning the tree
 
 I tune `tree_depth` and `cost_complexity`, using my own grid: 10 values of `cost_complexity` and 5 values of `tree_depth`, for 50 combinations, each evaluated with 5-fold CV.
 
 ```{r}
-#| label: tree-spec
 tree_mod <- decision_tree(tree_depth = tune(),
                           cost_complexity = tune(),
                           min_n = 20) |>
@@ -153,7 +151,7 @@ tree_mod <- decision_tree(tree_depth = tune(),
   set_mode("regression")
 
 tree_wkf <- workflow() |>
-  add_recipe(ss_rec) |>
+  add_recipe(store_rec) |>
   add_model(tree_mod)
 
 tree_grid <- grid_regular(cost_complexity(range = c(-6, -1)),
@@ -163,9 +161,8 @@ tree_grid
 ```
 
 ```{r}
-#| label: tree-tune
 tree_fits <- tree_wkf |>
-  tune_grid(resamples = ss_CV_folds,
+  tune_grid(resamples = store_cv_folds,
             grid = tree_grid,
             metrics = reg_metrics)
 ```
@@ -173,7 +170,6 @@ tree_fits <- tree_wkf |>
 The CV results, sorted by RMSE:
 
 ```{r}
-#| label: tree-metrics
 tree_fits |>
   collect_metrics() |>
   filter(.metric == "rmse") |>
@@ -182,7 +178,6 @@ tree_fits |>
 ```
 
 ```{r}
-#| label: tree-plot
 tree_fits |>
   collect_metrics() |>
   mutate(tree_depth = factor(tree_depth)) |>
@@ -212,7 +207,7 @@ tree_final_wkf <- tree_wkf |>
   finalize_workflow(tree_best_params)
 
 tree_final_fit <- tree_final_wkf |>
-  last_fit(ss_split, metrics = reg_metrics)
+  last_fit(store_split, metrics = reg_metrics)
 
 tree_final_fit |> collect_metrics()
 ```
@@ -220,7 +215,6 @@ tree_final_fit |> collect_metrics()
 The final tree can be plotted to see which variables drive the predictions:
 
 ```{r}
-#| label: tree-diagram
 #| fig-height: 7
 tree_final_fit |>
   extract_workflow() |>
@@ -230,6 +224,159 @@ tree_final_fit |>
 
 ## Random Forest
 
+A **random forest** is an *ensemble* of many regression trees and tt builds on two ideas.
+
+1. **Bagging (bootstrap aggregation).** A separate tree is fit to each bootstrap sample (sample drawn with replacement), and the final prediction is the average of the predictions from all the trees.
+
+2. **Random predictor subsets.** At each split in each tree, the algorithm only considers a random subset of `mtry` predictors as candidates, rather than all of them.
+
+**Relation to a single tree.** A single tree has high variance, which can be reduced by averaging trees fitted to bootstrap samples. However, if some predictors are particularly strong, the resulting trees may be highly correlated. Randomly selecting a subset of predictors at each split helps decorrelate the trees and further reduce variance. Bagging is a special case where `mtry` equals the total number of predictors.
+
+**Why use one?** Random forests usually give substantially better predictions than a single tree, need relatively little tuning, and handle non-linear effects and interactions automatically. However, they are harder to interpret since there is no single tree to draw, so variable importance measures can help identify which predictors contribute most to the model.
+
+### Tuning the random forest
+
+I tune `mtry` using all possible values from 1 to total number of predictor columns after dummy encoding, and the largest value corresponds to bagging.
+
+```{r}
+rf_mod <- rand_forest(mtry = tune(), trees = 500) |>
+  set_engine("ranger", importance = "impurity") |>
+  set_mode("regression")
+
+rf_wkf <- workflow() |>
+  add_recipe(store_rec) |>
+  add_model(rf_mod)
+
+#number of predictor columns after recipe 
+n_pred <- store_rec |>
+  prep() |>
+  bake(new_data = NULL) |>
+  select(-profit) |>
+  ncol()
+
+rf_grid <- tibble(mtry = 1:n_pred)
+n_pred
+```
+
+Model tuning
+```{r}
+set.seed(123)
+rf_fits <- rf_wkf |>
+  tune_grid(resamples = store_cv_folds,
+            grid = rf_grid,
+            metrics = reg_metrics)
+```
+
+Collecting metrics
+```{r}
+rf_fits |>
+  collect_metrics() |>
+  filter(.metric == "rmse") |>
+  arrange(mean)
+```
+
+Plotting them for insights
+```{r}
+rf_fits |>
+  collect_metrics() |>
+  ggplot(aes(mtry, mean)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~ .metric, scales = "free", nrow = 2) +
+  scale_x_continuous(breaks = 1:n_pred) +
+  labs(title = "5-fold CV for RF",
+       x = "mtry", y = "CV mean")
+```
+
+```{r}
+#| label: rf-best
+rf_best_params <- select_best(rf_fits, metric = "rmse")
+rf_best_params
+```
+
+Finalize the workflow with the best `mtry` and fit to the entire training set
+
+```{r}
+#| label: rf-final
+rf_final_wkf <- rf_wkf |>
+  finalize_workflow(rf_best_params)
+
+set.seed(123)
+rf_final_fit <- rf_final_wkf |>
+  last_fit(store_split, metrics = reg_metrics)
+
+rf_final_fit |> collect_metrics()
+```
+
+Variable importance (impurity-based) from the random forest fit on the training set.
+
+```{r}
+rf_final_fit |>
+  extract_workflow() |>
+  extract_fit_engine() |>
+  ranger::importance() |>
+  enframe(name = "term", value = "importance") |>
+  mutate(term = fct_reorder(term, importance)) |>
+  ggplot(aes(term, importance)) +
+  geom_col() +
+  coord_flip() +
+  labs(title = "Random forest variable importance", x = NULL, y = "Importance")
+```
+
 ## Final Model Selection
 
-### Fit the winner to the entire data set
+The best regression tree and the best random forest (each already fit to the full training set) are now compared on the **test set**, which neither model has seen.
+
+```{r}
+comparison <- bind_rows(
+  tree_final_fit |>
+    collect_metrics() |>
+    mutate(Model = "Regression Tree", .before = .metric),
+  rf_final_fit |>
+    collect_metrics() |>
+    mutate(Model = "Random Forest", .before = .metric)
+) |>
+  select(Model, .metric, .estimate)
+
+comparison |>
+  pivot_wider(names_from = .metric, values_from = .estimate) |>
+  arrange(rmse)
+```
+
+```{r}
+#| label: winner
+best_name <- comparison |>
+  filter(.metric == "rmse") |>
+  slice_min(.estimate, n = 1) |>
+  pull(Model)
+
+best_name
+```
+
+Based on test-set RMSE, I'll use **`r best_name`** in the API.
+
+On the test set, the random forest had an RMSE of about \$129.66 compared to \$191.30 for the regression tree, a roughly 32% reduction in prediction error. Its $R^2$ was also considerably higher (0.83 vs. 0.51). This is what I expected from the variance-reduction argument. Averaging trees fitted to bootstrap samples, while considering random subsets of predictors at each split, reduces the instability of a single tree and improves generalization.
+
+The variable importance plot shows that sales is by far the most important predictor, followed by discount. Quantity and certain product sub-categories (like Copiers, Binders, Supplies, and Machines) also contributing a little, while the rest had minimal importance. This makes sense intuitively, since profit mostly depends on how much is sold, and also how heavily it is discounted. 
+
+
+### Fit winner model to the entire data set
+
+```{r}
+final_wkf <- if (best_name == "Random Forest") rf_final_wkf else tree_final_wkf
+
+set.seed(123)
+final_model <- final_wkf |>
+  fit(superstore)
+
+final_model
+```
+
+Few predictions from the final model:
+
+```{r}
+predict(final_model, new_data = head(superstore)) |>
+  bind_cols(head(superstore) |> select(profit, sales, discount))
+```
+
+The final random forest (500 trees, `mtry` = 21 of 29 predictors) was refit on all 9,994 observations and has an out-of-bag R² of about 0.77.
