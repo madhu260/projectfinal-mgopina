@@ -18,7 +18,7 @@ superstore <- read_excel("data/us_superstore.xls") |>
   mutate(
     profit = as.double(profit),
     sales = as.double(sales),
-    quantity = as.integer(quantity),
+    quantity = as.double(quantity),
     discount = as.double(discount),
     category = factor(category),
     sub_category = factor(sub_category),
@@ -58,7 +58,7 @@ default_ship_mode    <- get_mode(superstore$ship_mode)
 #* @param sales Sales amount
 #* @param quantity Number of units sold
 #* @param discount Discount from 0 to 0.8
-#* @param category
+#* @param category Furniture, Office Supplies, or Technology
 #* @param sub_category Product sub-category
 #* @param segment Consumer, Corporate, or Home Office
 #* @param region Central, East, South, or West
@@ -88,8 +88,25 @@ function(res,
   
   if (anyNA(new_data)) {
     res$status <- 400
-    return(list(error = paste("Invalid input")))
+    return(list(error = "Invalid input"))
   }
   
   pred <- predict(final_model, new_data = new_data)
 }
+
+# ------------------ Endpoint 2: info --------------------------
+#* Project information
+#* @get /info
+function() {
+  list(
+    name = "Madhu Gopinath",
+    url = "https://madhu260.github.io/projectfinal-mgopina/"
+  )
+}
+
+# --------------------- Example API calls ----------------------
+# 1. default        2. big discount        3. normal looking with few params
+# http://localhost:8000/pred
+# http://localhost:8000/pred?sales=100&quantity=2&discount=0.6
+# http://localhost:8000/pred?sales=1000&quantity=1&discount=0.1&category=Technology&sub_category=Copiers
+
