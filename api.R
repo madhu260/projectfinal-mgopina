@@ -8,7 +8,9 @@ library(readxl)
 library(dplyr)
 library(janitor)
 library(recipes)
-library(tidymodels)
+library(parsnip)
+library(workflows)
+library(tibble)
 
 set.seed(123)                  # reproducibility
 
@@ -34,7 +36,7 @@ rf_rec <- recipe(profit ~ ., data = superstore) |>
   step_dummy(all_nominal_predictors())
 
 rf_model <- rand_forest(mtry = 21, trees = 500) |>
-  set_engine("ranger", importance = "impurity") |>
+  set_engine("ranger") |>
   set_mode("regression")
 
 final_model <- workflow() |>
