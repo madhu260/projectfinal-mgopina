@@ -1,0 +1,8 @@
+.git
+docs
+*.tar
+*.tar.gz
+.Rproj.user
+.Rhistory
+index.qmd
+_quarto.yml
