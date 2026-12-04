@@ -14,20 +14,16 @@ The Superstore dataset (same as from [Project 2](https://github.com/madhu260/pro
 
 **Goal:** predict the **profit** of an order from information that is known when the order is placed. Typically superstores are mainly concerned with optimizing profit based on other metrics.
 
-**Predictors Chosen:**
-`sales`, `quantity`, `discount`, `category`, `sub-category`, `segment`, `region`, `ship-mode`
-
+**Predictors Chosen:** `sales`, `quantity`, `discount`, `category`, `sub_category`, `segment`, `region`, `ship_mode`
 
 Two model families, a regression tree and a random forest, are fitted using the `tidymodels` framework. The modeling process consists of the following steps.
 
-1. Split the data into a training set (70%) and a test set (30%),
-2. Tune a **regression tree** and a **random forest** with 5-fold cross-validation on the training set.
-3. Fit the best model from each family to the whole training set and compare them on the test set.
-4. Pick an overall winner and refit it to the entire dataset. 
+1.  Split the data into a training set (70%) and a test set (30%),
+2.  Tune a **regression tree** and a **random forest** with 5-fold cross-validation on the training set.
+3.  Fit the best model from each family to the whole training set and compare them on the test set.
+4.  Pick an overall winner and refit it to the entire dataset.
 
 This final model is the one used in a Plumber API, which is run in a Docker container.
-
-
 
 ```{r}
 #| label: packages
@@ -106,7 +102,7 @@ $$
 
 Why RMSE?
 
-- It is in the **same units as the response** (dollars of profit), so it' i's easy to interpret as a typical size of a prediction error.
+- It is in the **same units as the response** (dollars of profit), so it's easy to interpret as a typical size of a prediction error.
 - It **penalizes large errors more heavily** than small ones. For a business, badly mispredicting a very large loss or a very large gain is costlier than being off by a few dollars on many small orders, so this is a desirable property.
 - It is the standard default for regression.
 
@@ -142,7 +138,7 @@ To prevent overfitting, the size of the tree is controlled through the following
 
 The values of `tree_depth` and `cost_complexity` are selected through cross-validation.
 
-**Strengths:** easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and nonlinear effects, and has built-in variable selection. 
+**Strengths:** easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and nonlinear effects, and has built-in variable selection.
 
 **Weaknesses:** a basic single tree has high variance (small changes in the data can change the tree a lot), the greedy search isn't guaranteed to find the best tree, and the size must be tuned.
 
@@ -233,9 +229,9 @@ tree_final_fit |>
 
 A **random forest** is an *ensemble* of many regression trees and it builds on two ideas.
 
-1. **Bagging (bootstrap aggregation).** A separate tree is fit to each bootstrap sample (sample drawn with replacement), and the final prediction is the average of the predictions from all the trees.
+1.  **Bagging (bootstrap aggregation).** A separate tree is fit to each bootstrap sample (sample drawn with replacement), and the final prediction is the average of the predictions from all the trees.
 
-2. **Random predictor subsets.** At each split in each tree, the algorithm only considers a random subset of `mtry` predictors as candidates, rather than all of them.
+2.  **Random predictor subsets.** At each split in each tree, the algorithm only considers a random subset of `mtry` predictors as candidates, rather than all of them.
 
 **Relation to a single tree.** A single tree has high variance, which can be reduced by averaging trees fitted to bootstrap samples. However, if some predictors are particularly strong, the resulting trees may be highly correlated. Randomly selecting a subset of predictors at each split helps decorrelate the trees and further reduce variance. Bagging is a special case where `mtry` equals the total number of predictors.
 
@@ -266,6 +262,7 @@ n_pred
 ```
 
 Model tuning
+
 ```{r}
 set.seed(123)
 rf_fits <- rf_wkf |>
@@ -275,6 +272,7 @@ rf_fits <- rf_wkf |>
 ```
 
 Collecting metrics
+
 ```{r}
 rf_fits |>
   collect_metrics() |>
@@ -283,6 +281,7 @@ rf_fits |>
 ```
 
 Plotting them for insights
+
 ```{r}
 rf_fits |>
   collect_metrics() |>
@@ -364,8 +363,7 @@ Based on test-set RMSE, I'll use **`r best_name`** in the API.
 
 On the test set, the random forest had an RMSE of about \$129.66 compared to \$191.30 for the regression tree, a roughly 32% reduction in prediction error. Its $R^2$ was also considerably higher (0.83 vs. 0.51). This is what I expected from the variance-reduction argument. Averaging trees fitted to bootstrap samples, while considering random subsets of predictors at each split, reduces the instability of a single tree and improves generalization.
 
-The variable importance plot shows that sales is by far the most important predictor, followed by discount. Quantity and certain product sub-categories (like Copiers, Binders, Supplies, and Machines) also contributed a little, while the rest had minimal importance. This makes sense intuitively, since profit largely depends on how much is sold and how heavily it is discounted. 
-
+The variable importance plot shows that sales is by far the most important predictor, followed by discount. Quantity and certain product sub-categories (like Copiers, Binders, Supplies, and Machines) also contributed a little, while the rest had minimal importance. This makes sense intuitively, since profit largely depends on how much is sold and how heavily it is discounted.
 
 ### Fit Winner Model to Entire Dataset
 

@@ -149,16 +149,17 @@ window.Quarto = {
 
 <section id="introduction" class="level2">
 <h2 class="anchored" data-anchor-id="introduction">Introduction</h2>
-<p><strong>Goal:</strong> predict the <strong>profit</strong> of an order line from information that is known when the order is placed. Typically superstores are mainly concerned with optimizing profit based on other metrics.</p>
-<p>Models are built using <code>tidymodels</code> framework.</p>
+<p>The Superstore dataset (same as from <a href="https://github.com/madhu260/project2-mgopina">Project 2</a>) contains 9,994 observations and 21 columns. Each observation represents a product in an order, with information about the customer, location, product, sales, profit, discount, and shipping.</p>
+<p><strong>Goal:</strong> predict the <strong>profit</strong> of an order from information that is known when the order is placed. Typically superstores are mainly concerned with optimizing profit based on other metrics.</p>
+<p><strong>Predictors Chosen:</strong> <code>sales</code>, <code>quantity</code>, <code>discount</code>, <code>category</code>, <code>sub_category</code>, <code>segment</code>, <code>region</code>, <code>ship_mode</code></p>
+<p>Two model families, a regression tree and a random forest, are fitted using the <code>tidymodels</code> framework. The modeling process consists of the following steps.</p>
 <ol type="1">
-<li>split the data into a training set (70%) and a test set (30%),</li>
-<li>tune a <strong>regression tree</strong> and a <strong>random forest</strong> with 5-fold cross-validation on the training set,</li>
-<li>fit the best model from each family to the whole training set and compare them on the test set, and</li>
-<li>pick an overall winner and refit it to the entire data set. This final model is the one used in the API.</li>
+<li>Split the data into a training set (70%) and a test set (30%),</li>
+<li>Tune a <strong>regression tree</strong> and a <strong>random forest</strong> with 5-fold cross-validation on the training set.</li>
+<li>Fit the best model from each family to the whole training set and compare them on the test set.</li>
+<li>Pick an overall winner and refit it to the entire dataset.</li>
 </ol>
-<p><strong>Predictors Chosen:</strong></p>
-<p><code>sales</code>, <code>quantity</code>, <code>discount</code>, <code>category</code>, <code>sub-category</code>, <code>segment</code>, <code>region</code>, <code>ship-mode</code></p>
+<p>This final model is the one used in a Plumber API, which is run in a Docker container.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(readxl)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyverse)</span>
@@ -249,7 +250,7 @@ $ region       &lt;fct&gt; South, South, West, South, South, West, West, West, W
  6995  2999 </code></pre>
 </div>
 </div>
-<p>Five-fold cross-validation (CV) folds created from just the <strong>training</strong> set. The test set is left untouched until the final comparison.</p>
+<p>Five-fold cross-validation (CV) folds are created from just the <strong>training</strong> set. The test set is left untouched until the final comparison.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>store_cv_folds <span class="ot">&lt;-</span> <span class="fu">vfold_cv</span>(store_train, <span class="at">v =</span> <span class="dv">5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -262,11 +263,11 @@ $ region       &lt;fct&gt; South, South, West, South, South, West, West, West, W
 \]</span></p>
 <p>Why RMSE?</p>
 <ul>
-<li>It is on the <strong>same units as the response</strong> (dollars of profit), so it is easy to interpret as a typical size of a prediction error.</li>
+<li>It is in the <strong>same units as the response</strong> (dollars of profit), so it’s easy to interpret as a typical size of a prediction error.</li>
 <li>It <strong>penalizes large errors more heavily</strong> than small ones. For a business, badly mispredicting a very large loss or a very large gain is costlier than being off by a few dollars on many small orders, so this is a desirable property.</li>
 <li>It is the standard default for regression.</li>
 </ul>
-<p>But RMSE can be swayed by extreme orders, and profit has heavy tails. So I think its helpful to also report <span class="math inline">\(R^2\)</span> just for context, but RMSE is the metric used for model selection select (smaller = better).</p>
+<p>But RMSE can be swayed by extreme orders, and profit has heavy tails. So I think it’s helpful to also report <span class="math inline">\(R^2\)</span> just for context, but RMSE is the metric used for model selection (smaller = better).</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>reg_metrics <span class="ot">&lt;-</span> <span class="fu">metric_set</span>(rmse, rsq)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -286,8 +287,14 @@ $ region       &lt;fct&gt; South, South, West, South, South, West, West, West, W
 <h2 class="anchored" data-anchor-id="regression-tree">Regression Tree</h2>
 <p>A regression tree predicts a numeric response by recursively splitting the predictor space into regions. It uses a greedy algorithm, choosing the split that minimizes SSE at each step without considering future splits. Each observation is assigned the mean response of its terminal node as its prediction.</p>
 <p>Regression trees are easy to interpret and automatically capture nonlinear relationships and interactions. However, a single tree has high variance and can easily overfit, so tuning parameters are used to control its complexity.</p>
-<p>To prevent overfitting, the size of the tree is controlled through tuning parameters, selected by cross-validation: - <code>tree_depth</code>: the maximum number of levels of splits, - <code>cost_complexity</code>: a penalty on the number of terminal nodes. Larger values prune the tree back more aggressively, - <code>min_n</code>: the minimum number of observations a node needs before it can be split (fixed here at 20).</p>
-<p><strong>Strengths:</strong> easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and non-linear effects, and has built-in variable selection.</p>
+<p>To prevent overfitting, the size of the tree is controlled through the following tuning parameters:</p>
+<ul>
+<li><code>tree_depth</code>: Maximum depth of the tree.</li>
+<li><code>cost_complexity</code>: A penalty on tree complexity. Larger values prune the tree more aggressively.</li>
+<li><code>min_n</code>: Minimum number of observations required in a node before attempting a split (fixed at 20).</li>
+</ul>
+<p>The values of <code>tree_depth</code> and <code>cost_complexity</code> are selected through cross-validation.</p>
+<p><strong>Strengths:</strong> easy to interpret and display, handles numeric and categorical predictors without scaling, automatically captures interactions and nonlinear effects, and has built-in variable selection.</p>
 <p><strong>Weaknesses:</strong> a basic single tree has high variance (small changes in the data can change the tree a lot), the greedy search isn’t guaranteed to find the best tree, and the size must be tuned.</p>
 <section id="tuning-the-tree" class="level3">
 <h3 class="anchored" data-anchor-id="tuning-the-tree">Tuning the tree</h3>
@@ -419,16 +426,16 @@ $ region       &lt;fct&gt; South, South, West, South, South, West, West, West, W
 </section>
 <section id="random-forest" class="level2">
 <h2 class="anchored" data-anchor-id="random-forest">Random Forest</h2>
-<p>A <strong>random forest</strong> is an <em>ensemble</em> of many regression trees and tt builds on two ideas.</p>
+<p>A <strong>random forest</strong> is an <em>ensemble</em> of many regression trees and it builds on two ideas.</p>
 <ol type="1">
 <li><p><strong>Bagging (bootstrap aggregation).</strong> A separate tree is fit to each bootstrap sample (sample drawn with replacement), and the final prediction is the average of the predictions from all the trees.</p></li>
 <li><p><strong>Random predictor subsets.</strong> At each split in each tree, the algorithm only considers a random subset of <code>mtry</code> predictors as candidates, rather than all of them.</p></li>
 </ol>
 <p><strong>Relation to a single tree.</strong> A single tree has high variance, which can be reduced by averaging trees fitted to bootstrap samples. However, if some predictors are particularly strong, the resulting trees may be highly correlated. Randomly selecting a subset of predictors at each split helps decorrelate the trees and further reduce variance. Bagging is a special case where <code>mtry</code> equals the total number of predictors.</p>
-<p><strong>Why use one?</strong> Random forests usually give substantially better predictions than a single tree, need relatively little tuning, and handle non-linear effects and interactions automatically. However, they are harder to interpret since there is no single tree to draw, so variable importance measures can help identify which predictors contribute most to the model.</p>
+<p><strong>Why use one?</strong> Random forests usually give substantially better predictions than a single tree, need relatively little tuning, and handle nonlinear effects and interactions automatically. However, they are harder to interpret since there is no single tree to draw, so variable importance measures can help identify which predictors contribute most to the model.</p>
 <section id="tuning-the-random-forest" class="level3">
 <h3 class="anchored" data-anchor-id="tuning-the-random-forest">Tuning the random forest</h3>
-<p>I tune <code>mtry</code> using all possible values from 1 to total number of predictor columns after dummy encoding, and the largest value corresponds to bagging.</p>
+<p>I tune <code>mtry</code> using all possible values from 1 to the total number of predictor columns after dummy encoding, and the largest value corresponds to bagging.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>rf_mod <span class="ot">&lt;-</span> <span class="fu">rand_forest</span>(<span class="at">mtry =</span> <span class="fu">tune</span>(), <span class="at">trees =</span> <span class="dv">500</span>) <span class="sc">|&gt;</span></span>
 <span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"ranger"</span>, <span class="at">importance =</span> <span class="st">"impurity"</span>) <span class="sc">|&gt;</span></span>
@@ -589,9 +596,9 @@ $ region       &lt;fct&gt; South, South, West, South, South, West, West, West, W
 </div>
 <p>Based on test-set RMSE, I’ll use <strong>Random Forest</strong> in the API.</p>
 <p>On the test set, the random forest had an RMSE of about $129.66 compared to $191.30 for the regression tree, a roughly 32% reduction in prediction error. Its <span class="math inline">\(R^2\)</span> was also considerably higher (0.83 vs.&nbsp;0.51). This is what I expected from the variance-reduction argument. Averaging trees fitted to bootstrap samples, while considering random subsets of predictors at each split, reduces the instability of a single tree and improves generalization.</p>
-<p>The variable importance plot shows that sales is by far the most important predictor, followed by discount. Quantity and certain product sub-categories (like Copiers, Binders, Supplies, and Machines) also contributing a little, while the rest had minimal importance. This makes sense intuitively, since profit mostly depends on how much is sold, and also how heavily it is discounted.</p>
-<section id="fit-winner-model-to-the-entire-data-set" class="level3">
-<h3 class="anchored" data-anchor-id="fit-winner-model-to-the-entire-data-set">Fit winner model to the entire data set</h3>
+<p>The variable importance plot shows that sales is by far the most important predictor, followed by discount. Quantity and certain product sub-categories (like Copiers, Binders, Supplies, and Machines) also contributed a little, while the rest had minimal importance. This makes sense intuitively, since profit largely depends on how much is sold and how heavily it is discounted.</p>
+<section id="fit-winner-model-to-entire-dataset" class="level3">
+<h3 class="anchored" data-anchor-id="fit-winner-model-to-entire-dataset">Fit Winner Model to Entire Dataset</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>final_wkf <span class="ot">&lt;-</span> <span class="cf">if</span> (best_name <span class="sc">==</span> <span class="st">"Random Forest"</span>) rf_final_wkf <span class="cf">else</span> tree_final_wkf</span>
 <span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a></span>

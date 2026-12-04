@@ -3,7 +3,7 @@
 ## Overview
 
 The goal of this project is to predict profit levels of a superstore based on various predictors (`sales`, `quantity`, `discount`, `category`, `sub_category`, `segment`, `region`, `ship_mode`).
-A random forest and a regression tree are fitted on this dataset, the best model from both types are compared on a test set and the "winner" is fitted on the full dataset then made available through an API.
+A random forest and a regression tree are fitted on this dataset, the best models from both types are compared on a test set and the "winner" is fitted on the full dataset then made available through an API.
 
 ## Data
 
@@ -63,7 +63,7 @@ Valid categorical values:
 
 - Vignette: https://madhu260.github.io/projectfinal-mgopina/
 - Docker Image: https://drive.google.com/file/d/1hAXrOGO3sMLJxYLq-5L8v4g2_hqeLWO9/view?usp=sharing
-- Video Demonstration: [under construction...]
+- Video Demonstration: https://ncsu.zoom.us/rec/share/nDNxjRGfp6dzZs98KCrtFKeY1DdG0QKlNv5f36N8pBdDItNAYB7EfdHqi-mQh4-L.pRYTpi87ENDzWgQj
 
 
 ## Files
