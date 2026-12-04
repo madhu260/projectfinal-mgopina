@@ -1,8 +1,10 @@
 .git
-docs
+docs/
 *.tar
 *.tar.gz
 .Rproj.user
 .Rhistory
+.RData
+.Ruserdata
 index.qmd
 _quarto.yml
